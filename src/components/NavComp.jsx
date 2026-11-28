@@ -3,6 +3,9 @@ import { Navbar, Container, Nav, Form, NavDropdown } from "react-bootstrap";
 import { useEffect, useState, useCallback, useContext } from "react";
 import { useTranslation } from "react-i18next";
 import { CurrencyContext } from "../context/CurrencyContext";
+// ----
+import { consultarEstadoPedidoPendiente } from "../utils/pedidoutil";
+// ----
 
 // Componente simple de bandera mediante imagen nativa
 const FlagIcon = ({ code, alt }) => (
@@ -29,6 +32,10 @@ function NavComponent() {
     estaLogueado: false,
     esAdmin: false,
   });
+
+  // ----
+  const [ordenValidada, setOrdenValidada] = useState(null);
+  // ----
 
   const verificarSesion = useCallback(() => {
     const token = localStorage.getItem("access_token") || localStorage.getItem("id_token");
@@ -57,6 +64,37 @@ function NavComponent() {
       window.removeEventListener("storage", verificarSesion);
     };
   }, [location.pathname, verificarSesion]);
+
+  // ----
+  useEffect(() => {
+    let activo = true;
+    const revisarOrden = async () => {
+      const token = localStorage.getItem("access_token") || localStorage.getItem("id_token");
+      if (!token) {
+        if (activo) setOrdenValidada(null);
+        return;
+      }
+      const pedido = await consultarEstadoPedidoPendiente();
+      const estado = String(pedido?.estado || "").toUpperCase();
+      if (
+        activo &&
+        pedido &&
+        (estado === "VALIDADO" || estado === "VALIDADO_SAG" || estado === "APROBADO" || estado === "LISTO_PARA_PAGO")
+      ) {
+        setOrdenValidada(pedido);
+      } else if (activo) {
+        setOrdenValidada(null);
+      }
+    };
+
+    revisarOrden();
+    const intervalo = setInterval(revisarOrden, 15000);
+    return () => {
+      activo = false;
+      clearInterval(intervalo);
+    };
+  }, [location.pathname]);
+  // ----
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -169,6 +207,18 @@ function NavComponent() {
                 </NavDropdown.Item>
               </NavDropdown>
             </div>
+
+            {/* ---- */}
+            {ordenValidada && (
+              <Nav.Link
+                as={NavLink}
+                to="/Carro"
+                className="badge bg-success text-white px-2 py-2 text-decoration-none"
+              >
+                🔔 Orden #{ordenValidada.idPedido} validada — Ir a pagar
+              </Nav.Link>
+            )}
+            {/* ---- */}
 
             {/* Opciones de Navegación */}
             {usuario.esAdmin && (

@@ -33,6 +33,9 @@ function Carro() {
   const [procesando, setProcesando] = useState(false);
   const [pedidoPendiente, setPedidoPendiente] = useState(null);
   const navigate = useNavigate();
+  // ----
+  // eslint-disable-next-line no-unused-vars
+  // ----
   const { cargarProductos } = useContext(ProductoContext);
 
   const leerCarrito = () => {
@@ -192,6 +195,46 @@ function Carro() {
             <h1 className="petly-title mb-1">{t("your_cart_title")}</h1>
             <p className="petly-subtitle">{t("your_cart_subtitle")}</p>
           </div>
+
+          {/* ---- */}
+          {pedidoPendiente && (
+            <div
+              className={`alert ${
+                estaValidado ? "alert-success" : "alert-warning"
+              } d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4 shadow-sm`}
+            >
+              <div>
+                {estaValidado ? (
+                  <>
+                    <strong>🎉 ¡Tu solicitud SAG del pedido #{pedidoPendiente.idPedido} fue aprobada!</strong>
+                    <div className="small">
+                      Ya puedes pagar tu orden validada por{" "}
+                      <strong>{formatPrice(pedidoPendiente.monto || 0)}</strong>.
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <strong>⏳ Pedido #{pedidoPendiente.idPedido} en validación SAG</strong>
+                    <div className="small">
+                      El administrador aún está revisando tu certificado SAG. Te avisaremos aquí cuando esté listo para pagar.
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {estaValidado && (
+                <Button
+                  variant="success"
+                  className="fw-bold px-4"
+                  onClick={handleIrAPagoValidado}
+                  disabled={procesando}
+                >
+                  {procesando ? t("processing_btn") : "💳 Pagar orden validada ahora"}
+                </Button>
+              )}
+            </div>
+          )}
+          {/* ---- */}
 
           {carritoDetallado.length === 0 ? (
             <div className="card text-center p-5 border-0 shadow-sm" style={{ borderRadius: "12px" }}>

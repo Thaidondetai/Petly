@@ -12,48 +12,53 @@ import { useTranslation } from 'react-i18next';
 function DashboardAdmin() {
   const { t } = useTranslation();
   const { productos } = useContext(ProductoContext);
-  const [productosExoticos, setProductosExoticos] = useState([]);
+  // ----
+  const [pedidosPendientesSag, setPedidosPendientesSag] = useState([]);
+  const [cargandoSag, setCargandoSag] = useState(false);
+
+  const cargarPedidosPendientesSag = async () => {
+    const BFF_URL = import.meta.env.VITE_BFF_URL || "https://jbwthrmbj2.execute-api.us-east-1.amazonaws.com";
+    const token = localStorage.getItem("access_token") || localStorage.getItem("id_token");
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+
+    setCargandoSag(true);
+    try {
+      const res = await axios.get(`${BFF_URL}/api/bff/pedidos/pendientes-sag`, { headers });
+      setPedidosPendientesSag(Array.isArray(res.data) ? res.data : []);
+    } catch (error) {
+      console.error("Error al cargar solicitudes pendientes SAG:", error);
+    } finally {
+      setCargandoSag(false);
+    }
+  };
 
   useEffect(() => {
-    if (productos && Array.isArray(productos)) {
-      const exoticos = productos.filter(p => {
-        const idEspecieNum = parseInt(p.idEspecie || p.id_especie || p.especieId, 10);
-        return p.esExotico || p.requiereSag || p.requiere_sag || idEspecieNum === 3;
-      });
-      setProductosExoticos(exoticos.map(p => ({ ...p, sagValidated: p.sagValidated ?? false })));
-    }
-  }, [productos]);
+    cargarPedidosPendientesSag();
+  }, []);
 
-  const handleAprobarSag = async (idProducto) => {
+  const handleAprobarSag = async (idPedido) => {
     const BFF_URL = import.meta.env.VITE_BFF_URL || "https://jbwthrmbj2.execute-api.us-east-1.amazonaws.com";
     const token = localStorage.getItem("access_token") || localStorage.getItem("id_token");
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
 
     try {
-      await axios.patch(`${BFF_URL}/api/bff/productos/${idProducto}/aprobar-sag`, {
-        sagValidated: true
-      }, { headers });
+      await axios.patch(
+        `${BFF_URL}/api/bff/pedidos/${idPedido}/aprobar-sag`,
+        {},
+        { headers }
+      );
 
-      setProductosExoticos(prev =>
-        prev.map(prod => {
-          const id = prod.idProducto || prod.id_prod || prod.id;
-          return id === idProducto ? { ...prod, sagValidated: true } : prod;
-        })
+      setPedidosPendientesSag((prev) =>
+        prev.filter((ped) => (ped.idPedido || ped.id) !== idPedido)
       );
-      
-      alert("¡Validación SAG aprobada con éxito!");
+      await cargarPedidosPendientesSag();
+      alert(`¡Solicitud de pedido #${idPedido} aprobada SAG! El usuario ya puede pagar.`);
     } catch (error) {
-      console.error("Error al aprobar SAG en el backend:", error);
-      // Fallback visual temporal si el endpoint aún está en configuración
-      setProductosExoticos(prev =>
-        prev.map(prod => {
-          const id = prod.idProducto || prod.id_prod || prod.id;
-          return id === idProducto ? { ...prod, sagValidated: true } : prod;
-        })
-      );
-      alert("Validación SAG actualizada localmente.");
+      console.error("Error al aprobar SAG del pedido:", error);
+      alert(error?.response?.data?.mensaje || "No se pudo aprobar la validación SAG en el servidor.");
     }
   };
+  // ----
 
   const ultimosProductos = useMemo(() => {
     if (!productos || !Array.isArray(productos) || productos.length === 0) return [];
@@ -157,73 +162,74 @@ function DashboardAdmin() {
             </div>
           </div>
 
-          {/* Sección de Validación SAG para Productos Exóticos */}
+          {/* ---- */}
           <div className="row mb-5">
             <div className="col-12">
               <div className="card admin-table-card border-warning">
                 <div className="card-body p-4">
                   <div className="mb-3">
-                    <h2 className="petly-title fs-4 mb-1">🐾 Validación SAG - Productos Exóticos</h2>
-                    <p className="petly-subtitle mb-0">Revisa y aprueba los identificadores SAG para habilitar la compra de especies exóticas.</p>
+                    <h2 className="petly-title fs-4 mb-1">🐾 Validación SAG - Solicitudes de Compra</h2>
+                    <p className="petly-subtitle mb-0">Revisa y aprueba las solicitudes pendientes SAG para habilitar el pago del usuario.</p>
                   </div>
 
                   <div className="table-responsive">
                     <table className="table admin-table align-middle text-center mb-0">
                       <thead>
                         <tr>
-                          <th>ID</th>
-                          <th>Imagen</th>
-                          <th className="text-start">Nombre Producto</th>
-                          <th>Identificador SAG</th>
-                          <th>Estado SAG</th>
+                          <th>Pedido</th>
+                          <th className="text-start">Usuario / Productos</th>
+                          <th>N° Registro SAG</th>
+                          <th>Monto</th>
+                          <th>Estado</th>
                           <th>Acciones</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {productosExoticos.length > 0 ? (
-                          productosExoticos.map((prod) => {
-                            const id = prod.idProducto || prod.id_prod || prod.id;
-                            const nombre = prod.nombreProducto || prod.nom_prod || prod.nombre;
-                            const imagen = prod.urlImagen || prod.url_imagen || prod.imagen;
+                        {cargandoSag ? (
+                          <tr>
+                            <td colSpan="6" className="text-muted py-4">Cargando solicitudes SAG...</td>
+                          </tr>
+                        ) : pedidosPendientesSag.length > 0 ? (
+                          pedidosPendientesSag.map((ped) => {
+                            const idPedido = ped.idPedido || ped.id;
+                            const codigoSag = ped.certificadoSag?.numeroRegistroSag || 'SIN-CODIGO';
+                            const resumenProductos = (ped.detalles || [])
+                              .map((d) => `${d.nombreProducto} (x${d.cantidad})`)
+                              .join(', ');
 
                             return (
-                              <tr key={id}>
-                                <td className="text-muted fw-semibold">#{id}</td>
-                                <td>
-                                  <img
-                                    src={imagen || DEFAULT_IMAGE}
-                                    alt={nombre}
-                                    className="admin-prod-thumb"
-                                    onError={handleImageError}
-                                  />
-                                </td>
-                                <td className="fw-semibold text-start">{nombre}</td>
-                                <td>
-                                  <code>{prod.sagIdentifier || prod.sagCode || 'SAG-EXOTIC-2026'}</code>
+                              <tr key={idPedido}>
+                                <td className="text-muted fw-semibold">#{idPedido}</td>
+                                <td className="text-start">
+                                  <div className="fw-semibold">{ped.idUsuario}</div>
+                                  <small className="text-muted">{resumenProductos || 'Producto exótico'}</small>
                                 </td>
                                 <td>
-                                  <span className={`badge ${prod.sagValidated ? 'bg-success' : 'bg-warning text-dark'}`}>
-                                    {prod.sagValidated ? 'Aprobado ✅' : 'Pendiente ⏳'}
+                                  <code>{codigoSag}</code>
+                                </td>
+                                <td className="fw-bold text-success">
+                                  ${Number(ped.montoTotal || 0).toLocaleString("es-CL")}
+                                </td>
+                                <td>
+                                  <span className="badge bg-warning text-dark">
+                                    {ped.estado || 'PENDIENTE_VALIDACION_SAG'}
                                   </span>
                                 </td>
                                 <td>
-                                  {!prod.sagValidated ? (
-                                    <button
-                                      className="btn btn-sm btn-warning fw-bold text-white px-3"
-                                      onClick={() => handleAprobarSag(id)}
-                                    >
-                                      Aprobar SAG
-                                    </button>
-                                  ) : (
-                                    <span className="text-muted small">Habilitado para pago</span>
-                                  )}
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm btn-warning fw-bold text-white px-3"
+                                    onClick={() => handleAprobarSag(idPedido)}
+                                  >
+                                    Aprobar SAG
+                                  </button>
                                 </td>
                               </tr>
                             );
                           })
                         ) : (
                           <tr>
-                            <td colSpan="6" className="text-muted py-4">No hay productos exóticos pendientes de validación SAG.</td>
+                            <td colSpan="6" className="text-muted py-4">No hay solicitudes de compra pendientes de validación SAG.</td>
                           </tr>
                         )}
                       </tbody>
@@ -233,8 +239,8 @@ function DashboardAdmin() {
               </div>
             </div>
           </div>
+          {/* ---- */}
 
-          {/* Últimos Productos Registrados */}
           <div className="row">
             <div className="col-12">
               <div className="card admin-table-card">

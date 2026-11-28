@@ -15,7 +15,10 @@ export const getIdUsuario = () => {
         const token = localStorage.getItem("id_token") || localStorage.getItem("access_token");
         if (!token) return "GUEST";
         const base64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-        return JSON.parse(atob(base64)).sub || "GUEST";
+        // ----
+        const payload = JSON.parse(atob(base64));
+        return payload.email || payload.sub || "GUEST";
+        // ----
     } catch {
         return "GUEST";
     }
