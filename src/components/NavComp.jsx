@@ -3,11 +3,13 @@ import { Navbar, Container, Nav, Form, NavDropdown } from "react-bootstrap";
 import { useEffect, useState, useCallback, useContext } from "react";
 import { useTranslation } from "react-i18next";
 import { CurrencyContext } from "../context/CurrencyContext";
-// ----
-import { consultarEstadoPedidoPendiente } from "../utils/pedidoutil";
-// ----
+import {
+  obtenerPedidosUsuarioSag,
+  obtenerNotificacionesDescartadas,
+  descartarNotificacionPedido,
+  getIdUsuario,
+} from "../utils/pedidoutil";
 
-// Componente simple de bandera mediante imagen nativa
 const FlagIcon = ({ code, alt }) => (
   <img
     src={`https://flagcdn.com/24x18/${code.toLowerCase()}.png`}
@@ -18,6 +20,16 @@ const FlagIcon = ({ code, alt }) => (
     style={{ borderRadius: "2px", objectFit: "cover", display: "inline-block" }}
   />
 );
+
+const esEstadoValidado = (estado = "") => {
+  const est = String(estado).toUpperCase();
+  return (
+    est === "VALIDADO" ||
+    est === "VALIDADO_SAG" ||
+    est === "APROBADO" ||
+    est === "LISTO_PARA_PAGO"
+  );
+};
 
 function NavComponent() {
   const [searchParams] = useSearchParams();
@@ -33,9 +45,7 @@ function NavComponent() {
     esAdmin: false,
   });
 
-  // ----
   const [ordenValidada, setOrdenValidada] = useState(null);
-  // ----
 
   const verificarSesion = useCallback(() => {
     const token = localStorage.getItem("access_token") || localStorage.getItem("id_token");
@@ -65,7 +75,6 @@ function NavComponent() {
     };
   }, [location.pathname, verificarSesion]);
 
-  // ----
   useEffect(() => {
     let activo = true;
     const revisarOrden = async () => {
@@ -74,27 +83,39 @@ function NavComponent() {
         if (activo) setOrdenValidada(null);
         return;
       }
-      const pedido = await consultarEstadoPedidoPendiente();
-      const estado = String(pedido?.estado || "").toUpperCase();
-      if (
-        activo &&
-        pedido &&
-        (estado === "VALIDADO" || estado === "VALIDADO_SAG" || estado === "APROBADO" || estado === "LISTO_PARA_PAGO")
-      ) {
-        setOrdenValidada(pedido);
-      } else if (activo) {
-        setOrdenValidada(null);
+
+      const idUsuario = getIdUsuario();
+      const descartadas = obtenerNotificacionesDescartadas(idUsuario);
+      const pedidos = await obtenerPedidosUsuarioSag();
+      const validado = pedidos.find(
+        (p) =>
+          esEstadoValidado(p?.estado) &&
+          !descartadas.includes(String(p?.idPedido ?? p?.id))
+      );
+
+      if (activo) {
+        setOrdenValidada(validado || null);
       }
     };
 
     revisarOrden();
-    const intervalo = setInterval(revisarOrden, 15000);
+    window.addEventListener("storage", revisarOrden);
+    const intervalo = setInterval(revisarOrden, 10000);
     return () => {
       activo = false;
+      window.removeEventListener("storage", revisarOrden);
       clearInterval(intervalo);
     };
   }, [location.pathname]);
-  // ----
+
+  const handleDescartarNotificacion = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!ordenValidada) return;
+    const idPed = ordenValidada.idPedido ?? ordenValidada.id;
+    descartarNotificacionPedido(idPed, getIdUsuario());
+    setOrdenValidada(null);
+  };
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -132,7 +153,6 @@ function NavComponent() {
           Petly
         </Navbar.Brand>
 
-        {/* Buscador Desktop */}
         <Form className="petly-search-integrated d-none d-lg-flex mx-auto" onSubmit={handleSearch}>
           <Form.Control
             name="buscar"
@@ -149,7 +169,6 @@ function NavComponent() {
         <Navbar.Toggle aria-controls="navbar-principal" />
 
         <Navbar.Collapse id="navbar-principal">
-          {/* Buscador Mobile */}
           <Form className="petly-search-integrated d-lg-none my-3" onSubmit={handleSearch}>
             <Form.Control
               name="buscar"
@@ -164,9 +183,7 @@ function NavComponent() {
           </Form>
 
           <Nav className="ms-auto align-items-lg-center gap-2">
-            {/* Selectores de Moneda e Idioma usando NavDropdown nativo */}
             <div className="d-flex gap-2 my-2 my-lg-0 align-items-center">
-              {/* Moneda */}
               <NavDropdown
                 id="dropdown-currency"
                 title={
@@ -188,7 +205,6 @@ function NavComponent() {
                 </NavDropdown.Item>
               </NavDropdown>
 
-              {/* Idioma */}
               <NavDropdown
                 id="dropdown-language"
                 title={
@@ -208,19 +224,26 @@ function NavComponent() {
               </NavDropdown>
             </div>
 
-            {/* ---- */}
             {ordenValidada && (
-              <Nav.Link
-                as={NavLink}
-                to="/Carro"
-                className="badge bg-success text-white px-2 py-2 text-decoration-none"
-              >
-                🔔 Orden #{ordenValidada.idPedido} validada — Ir a pagar
-              </Nav.Link>
+              <div className="d-inline-flex align-items-center bg-success text-white rounded px-2 py-1 gap-2">
+                <NavLink
+                  to="/Carro"
+                  className="text-white text-decoration-none small fw-semibold"
+                >
+                  🔔 Pedido #{ordenValidada.idPedido ?? ordenValidada.id} validado — Ir a pagar
+                </NavLink>
+                <button
+                  type="button"
+                  aria-label="Eliminar notificación"
+                  onClick={handleDescartarNotificacion}
+                  className="btn btn-sm p-0 text-white fw-bold border-0 bg-transparent"
+                  style={{ lineHeight: 1 }}
+                >
+                  ×
+                </button>
+              </div>
             )}
-            {/* ---- */}
 
-            {/* Opciones de Navegación */}
             {usuario.esAdmin && (
               <Nav.Link as={NavLink} to="/DashboardAdmin" className="fw-bold text-warning">
                 ⚙️ {t("admin_panel", "Panel Admin")}
