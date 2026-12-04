@@ -1,0 +1,221 @@
+import { useState, useEffect, useContext } from "react";
+import { Container, Button } from "react-bootstrap";
+import { useNavigate } from "react-router-dom";
+import axios from "axios";
+import NavComponent from "../components2/NavComp2";
+import FooterComponent from "../components2/FooterComp2";
+import { ProductoContext } from "../context2/ProductoContext2";
+import { useCurrency } from "../context2/CurrencyContext2";
+import { DEFAULT_IMAGE, handleImageError } from "../../utils/constants";
+import { useTranslation } from "react-i18next";
+
+const getAuthHeaders = () => {
+  const token = localStorage.getItem("access_token") || localStorage.getItem("id_token");
+  return token ? { headers: { Authorization: `Bearer ${token}` } } : {};
+};
+
+function Carro() {
+  const { t } = useTranslation();
+  const { formatPrice } = useCurrency();
+  const [carritoDetallado, setCarritoDetallado] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [procesando, setProcesando] = useState(false);
+  const navigate = useNavigate();
+  const { cargarProductos } = useContext(ProductoContext);
+
+  const leerCarrito = () => {
+    try {
+      const data = localStorage.getItem("carro");
+      const parsed = JSON.parse(data) || [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const guardarCarrito = (items) => {
+    localStorage.setItem("carro", JSON.stringify(items));
+  };
+
+  const actualizarCarrito = async () => {
+    const carrito = leerCarrito();
+    if (carrito.length === 0) {
+      setCarritoDetallado([]);
+      setTotal(0);
+      return;
+    }
+
+    const BFF_URL = import.meta.env.VITE_BFF_URL || "https://jbwthrmbj2.execute-api.us-east-1.amazonaws.com";
+    const carritoValido = [];
+    let huboEliminados = false;
+
+    for (const item of carrito) {
+      const idProd = item.idProducto || item.id;
+      try {
+        const res = await axios.get(`${BFF_URL}/api/bff/productos/${idProd}/detalle`, getAuthHeaders());
+        if (res.data && (res.data.idProducto || res.data.id)) {
+          carritoValido.push(item);
+        } else {
+          huboEliminados = true;
+        }
+      } catch {
+        huboEliminados = true;
+      }
+    }
+
+    if (huboEliminados) {
+      alert(t("removed_unavailable_items"));
+      guardarCarrito(carritoValido);
+    }
+
+    const detallado = carritoValido.map((item) => ({
+      ...item,
+      subtotal: item.precio * item.cantidad
+    }));
+
+    setCarritoDetallado(detallado);
+    const totalCalc = detallado.reduce((acc, p) => acc + p.subtotal, 0);
+    setTotal(totalCalc);
+  };
+
+  useEffect(() => {
+    const cargar = async () => {
+      await actualizarCarrito();
+    };
+    cargar();
+  }, []);
+
+  const cambiarCantidad = (idProducto, nuevaCantidad) => {
+    if (nuevaCantidad < 1) return;
+
+    const carrito = leerCarrito();
+    const productoActual = carrito.find((p) => (p.idProducto || p.id) === idProducto);
+
+    if (productoActual && nuevaCantidad > productoActual.stockDisponible) {
+      alert(`${t("max_stock_reached")} ${productoActual.stockDisponible}.`);
+      return;
+    }
+
+    const actualizado = carrito.map((item) =>
+      (item.idProducto || item.id) === idProducto ? { ...item, cantidad: nuevaCantidad } : item
+    );
+    guardarCarrito(actualizado);
+
+    const detallado = actualizado.map((item) => ({
+      ...item,
+      subtotal: item.precio * item.cantidad
+    }));
+    setCarritoDetallado(detallado);
+    setTotal(detallado.reduce((acc, p) => acc + p.subtotal, 0));
+  };
+
+  const eliminarProducto = (idProducto) => {
+    const carrito = leerCarrito().filter((item) => (item.idProducto || item.id) !== idProducto);
+    guardarCarrito(carrito);
+
+    const detallado = carrito.map((item) => ({
+      ...item,
+      subtotal: item.precio * item.cantidad
+    }));
+    setCarritoDetallado(detallado);
+    setTotal(detallado.reduce((acc, p) => acc + p.subtotal, 0));
+  };
+
+  const comprar = () => {
+    if (carritoDetallado.length === 0) {
+      alert(t("empty_cart_alert"));
+      return;
+    }
+
+    const token = localStorage.getItem("access_token") || localStorage.getItem("id_token");
+    if (!token) {
+      alert(t("login_required_buy"));
+      navigate("/v2/Login");
+      return;
+    }
+
+    navigate("/v2/Checkout");
+  };
+
+  return (
+    <>
+      <NavComponent />
+      <main className="petly-simple-page py-5">
+        <Container>
+          <div className="mb-4">
+            <span className="section-label">PETLY</span>
+            <h1 className="petly-title mb-1">{t("your_cart_title")}</h1>
+            <p className="petly-subtitle">{t("your_cart_subtitle")}</p>
+          </div>
+
+          {carritoDetallado.length === 0 ? (
+            <div className="card text-center p-5 border-0 shadow-sm" style={{ borderRadius: "12px" }}>
+              <p className="petly-subtitle mb-3">{t("empty_cart_msg")}</p>
+              <div>
+                <Button className="petly-btn" onClick={() => navigate("/v2")}>
+                  {t("view_products_btn")}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              {carritoDetallado.map((item) => {
+                const id = item.idProducto || item.id;
+                return (
+                  <div key={id} className="card p-3 mb-3 border-0 shadow-sm" style={{ borderRadius: "12px" }}>
+                    <div className="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3">
+                      <div className="d-flex align-items-center gap-3">
+                        <img
+                          src={item.urlImagen || item.url_imagen || DEFAULT_IMAGE}
+                          alt={item.nombreProducto || item.nom_prod}
+                          className="admin-prod-thumb"
+                          style={{ width: "70px", height: "70px" }}
+                          onError={handleImageError}
+                        />
+                        <div>
+                          <h5 className="mb-1 fw-bold fs-6">{item.nombreProducto || item.nom_prod}</h5>
+                          <p className="text-muted small mb-1">{formatPrice(item.precio)}</p>
+                          <strong className="text-danger small">
+                            {t("subtotal_label")}: {formatPrice(item.subtotal)}
+                          </strong>
+                        </div>
+                      </div>
+
+                      <div className="d-flex align-items-center justify-content-between justify-content-sm-end gap-3">
+                        <div className="cantidad-selector m-0">
+                          <button type="button" onClick={() => cambiarCantidad(id, item.cantidad - 1)}>−</button>
+                          <input type="number" value={item.cantidad} readOnly />
+                          <button type="button" onClick={() => cambiarCantidad(id, item.cantidad + 1)}>+</button>
+                        </div>
+
+                        <Button variant="outline-danger" size="sm" onClick={() => eliminarProducto(id)}>
+                          {t("delete")}
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+
+              <div className="card p-4 mt-4 border-0 shadow-sm d-flex flex-row justify-content-between align-items-center" style={{ borderRadius: "12px" }}>
+                <h3 className="petly-title fs-4 mb-0">{t("total_label")}: {formatPrice(total)}</h3>
+                <Button className="petly-btn" onClick={comprar} disabled={procesando}>
+                  {procesando ? t("processing_btn") : t("buy_btn")}
+                </Button>
+              </div>
+
+              <div className="mt-3">
+                <Button className="petly-btn-outline" onClick={() => navigate("/v2")}>
+                  {t("back_home")}
+                </Button>
+              </div>
+            </>
+          )}
+        </Container>
+      </main>
+      <FooterComponent />
+    </>
+  );
+}
+
+export default Carro;
